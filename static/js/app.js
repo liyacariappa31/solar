@@ -511,17 +511,22 @@ async function requestForecast(payload, { simulate = false, saveHistory = !simul
 async function loadHistory() {
   const count = document.querySelector("#history-count");
   if (!count) return;
-  const response = await fetch("/api/history?limit=20");
-  if (!response.ok) throw new Error("Could not load forecast history.");
-  const { forecasts } = await response.json();
+  const response = await fetch("/api/history/week");
+  if (!response.ok) throw new Error("Could not load weekly energy history.");
+  const data = await response.json();
+  const days = data.days || [];
   const card = document.querySelector("#history");
-  count.textContent = `${forecasts.length} ${forecasts.length === 1 ? "forecast" : "forecasts"}`;
-  card.classList.toggle("has-history", forecasts.length > 0);
+  count.textContent = `${days.length} ${days.length === 1 ? "day" : "days"}`;
+  card.classList.toggle("has-history", days.length > 0);
   const emptyState = document.querySelector("#history-empty");
   const context = document.querySelector("#history-chart");
-  if (emptyState) emptyState.hidden = forecasts.length > 0;
-  if (context) context.hidden = forecasts.length === 0;
-  if (!forecasts.length) {
+  if (emptyState) emptyState.hidden = days.length > 0;
+  if (context) context.hidden = days.length === 0;
+  setText("#weekly-history-description", days.length
+    ? `${data.week_start} to ${data.week_end} · latest available seven dates`
+    : "No daily historical observations available");
+  setText("#weekly-history-disclaimer", data.disclaimer || "");
+  if (!days.length) {
     if (historyChart) {
       historyChart.destroy();
       historyChart = null;
@@ -529,11 +534,8 @@ async function loadHistory() {
     return;
   }
   if (!window.Chart) return;
-  const labels = forecasts.map((item) => {
-    const date = new Date(item.created_at);
-    return `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} · ${date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
-  });
-  const values = forecasts.map((item) => item.generation_kwh);
+  const labels = days.map((item) => item.date.slice(5));
+  const values = days.map((item) => item.generation_kwh);
   const config = {
     type: "bar",
     data: {

@@ -424,9 +424,17 @@ class SolarWiseApiTests(unittest.TestCase):
 
     def test_history_has_a_working_empty_state_without_simulator_copy(self):
         history = self.client.get("/history")
-        self.assertIn(b"No saved forecasts yet", history.data)
-        self.assertIn(b"Create a forecast", history.data)
-        self.assertNotIn(b"saved from the simulator", history.data)
+        self.assertIn(b"Seven-day energy history", history.data)
+        self.assertNotIn(b"No saved forecasts yet", history.data)
+
+    def test_weekly_history_returns_latest_seven_dates(self):
+        response = self.client.get("/api/history/week")
+        self.assertEqual(response.status_code, 200)
+        body = response.get_json()
+        self.assertEqual(len(body["days"]), 7)
+        self.assertEqual(body["week_start"], "2020-06-11")
+        self.assertEqual(body["week_end"], "2020-06-17")
+        self.assertIn("not household meter", body["disclaimer"])
 
     def test_simulator_omits_suffixes_and_current_conditions_label(self):
         simulator = self.client.get("/simulator")

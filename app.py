@@ -788,6 +788,36 @@ def history():
     return jsonify({"forecasts": [dict(row) for row in reversed(rows)]})
 
 
+@app.get("/api/history/week")
+def weekly_history():
+    try:
+        records = load_historical_records()
+    except (FileNotFoundError, ValueError) as error:
+        return jsonify({"error": str(error)}), 503
+
+    by_date: dict[str, dict[str, Any]] = {}
+    for record in records:
+        day = by_date.setdefault(
+            record["date"],
+            {"date": record["date"], "generation_kwh": 0.0, "record_count": 0},
+        )
+        day["generation_kwh"] += record["energy_kwh_15min"]
+        day["record_count"] += 1
+
+    days = sorted(by_date.values(), key=lambda day: day["date"])
+    latest_days = days[-7:]
+    for day in latest_days:
+        day["generation_kwh"] = round(day["generation_kwh"], 2)
+
+    return jsonify({
+        "days": latest_days,
+        "week_start": latest_days[0]["date"] if latest_days else None,
+        "week_end": latest_days[-1]["date"] if latest_days else None,
+        "data_label": "Historical Plant 1 aggregate energy",
+        "disclaimer": "Simulated historical output, not household meter readings or live sensor data.",
+    })
+
+
 @app.get("/api/simulation/dates")
 def historical_simulation_dates():
     try:
