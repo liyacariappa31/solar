@@ -368,9 +368,7 @@ function renderHistoricalImpacts(record) {
     copy.className = "impact-copy";
     const title = document.createElement("strong");
     title.textContent = label;
-    const detail = document.createElement("small");
-    detail.textContent = "Historical observation";
-    copy.append(title, detail);
+    copy.append(title);
     const amount = document.createElement("strong");
     amount.className = "impact-value";
     amount.textContent = value;
@@ -461,7 +459,7 @@ function renderHistoricalRecord(day, index, scheduler) {
   setText(".cloud-caption-label", "Cloud cover not recorded");
   setText("#cloud-caption", "Cloud cover unavailable");
   setText(".performance-kicker", "RECORDED PERFORMANCE");
-  setText(".performance-title", "Output vs day peak");
+  setText(".performance-title", "Efficiency check");
   setText(".performance-score-label", "OF DAY PEAK");
   setText("#score-value", peakRatio);
   setText("#score-status", `${peakRatio}% of selected day's peak`);
@@ -489,10 +487,7 @@ function renderHistoricalRecord(day, index, scheduler) {
   renderHistoricalImpacts(record);
   renderHistoricalAdvice(record, dailyEnergy);
   renderSchedule(scheduler);
-  document.querySelectorAll("#insight-dashboard form input, #insight-dashboard form select, #insight-dashboard form button").forEach((element) => {
-    element.disabled = true;
-  });
-  document.querySelector("#refresh-button")?.setAttribute("disabled", "disabled");
+  updateAutomaticSolarMonitoring();
   document.querySelector(".efficiency-card .info-dot")?.setAttribute(
     "title",
     "Current recorded AC power as a percentage of the highest source-recorded power on the complete selected date.",
@@ -732,12 +727,16 @@ function renderHealthResult(data, resultSelector = "#health-result") {
     ? "matches"
     : `${safeNumber(data.deviation_percent, 1)}% ${data.deviation_direction} the estimate`;
   const demoReading = data.reading_mode === "demo";
+  const historicalReading = data.reading_mode === "historical";
   const facts = [
     ["Health score", `${data.health_score} / 100`],
     ["Predicted generation", demoReading ? safeNumber(data.expected_generation_kwh, 2) : `${safeNumber(data.expected_generation_kwh, 2)} kWh`],
     ["Actual generation", demoReading ? safeNumber(data.actual_generation_kwh, 2) : `${safeNumber(data.actual_generation_kwh, 2)} kWh`],
     ["Deviation", direction],
   ];
+  if (historicalReading && data.historical_sample) {
+    facts.push(["Historical sample date", data.historical_sample.date]);
+  }
   if (data.demo_week) {
     facts.push(
       ["Seven-day period", `${data.demo_week.week_start} to ${data.demo_week.week_end}`],
@@ -756,7 +755,7 @@ function renderHealthResult(data, resultSelector = "#health-result") {
   if (!demoReading || data.recommended_actions.length) {
     notes.push("Recommended maintenance:", ...data.recommended_actions);
   }
-  if (!demoReading && data.disclaimer) notes.push(data.disclaimer);
+  if ((!demoReading || historicalReading) && data.disclaimer) notes.push(data.disclaimer);
   renderInsightResult(resultSelector, data.status, facts, notes);
   if (data.demo_week && resultSelector === "#prediction-health-result") {
     const result = document.querySelector(resultSelector);
@@ -817,48 +816,25 @@ if (insightDashboard) {
   const healthForm = document.querySelector("#health-form");
   healthForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    const reading = Number(new FormData(healthForm).get("reported_generation_kwh"));
     submitInsight(
       healthForm,
       "/api/insights/health",
-      { ...forecastInputs(), reported_generation_kwh: reading, reading_mode: "manual" },
+      { ...forecastInputs(), reading_mode: "historical" },
       renderHealthResult,
     );
-  });
-
-  document.querySelector("#health-demo-button").addEventListener("click", (event) => {
-    const button = event.currentTarget;
-    button.disabled = true;
-    fetch("/api/insights/health", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...forecastInputs(), reading_mode: "demo" }),
-    }).then(async (response) => {
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not run the demonstration.");
-      renderHealthResult(data);
-      await loadInsightHistory();
-      showToast("Seven-day sample loaded.");
-    }).catch((error) => {
-      renderInsightResult("#health-result", "Could not complete this demonstration", [], [error.message]);
-      showToast(error.message);
-    }).finally(() => {
-      button.disabled = false;
-    });
   });
 
   const cleaningForm = document.querySelector("#cleaning-form");
   cleaningForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    const values = new FormData(cleaningForm);
     submitInsight(cleaningForm, "/api/insights/cleaning", {
       ...forecastInputs(),
-      soiling_percent: Number(values.get("soiling_percent")),
-      days_since_cleaning: Number(values.get("days_since_cleaning")),
     }, (data) => renderInsightResult("#cleaning-result", "Cleaning estimate", [
+      ["Estimated soiling-related loss", `${safeNumber(data.soiling_percent, 1)}%`],
       ["Estimated energy loss", `${safeNumber(data.estimated_loss_kwh, 2)} kWh/day`],
       ["Potential recovery", `${safeNumber(data.estimated_recovery_kwh, 2)} kWh/day`],
       ["Recommendation", data.recommendation],
+      ["Historical sample date", data.historical_sample.date],
     ], [data.assumption, data.safety_note]));
   });
 
@@ -883,20 +859,69 @@ if (insightDashboard) {
   const riskForm = document.querySelector("#weather-risk-form");
   riskForm.addEventListener("submit", (event) => {
     event.preventDefault();
-    const values = new FormData(riskForm);
-    const scenarioInputs = { ...forecastInputs() };
-    scenarioInputs.cloud_coverage = Number(values.get("cloud_coverage"));
-    scenarioInputs.temperature = Number(values.get("temperature"));
-    submitInsight(riskForm, "/api/insights/weather-risk", {
-      ...scenarioInputs,
-      rain_scenario: values.get("rain_scenario"),
-    }, (data) => renderInsightResult("#weather-risk-result", `${data.risk_level[0].toUpperCase()}${data.risk_level.slice(1)} scenario risk`, [
-      ["Scenario generation", `${safeNumber(data.generation_kwh, 2)} kWh/day`],
-      ["Estimated total loss", `${safeNumber(data.estimated_total_loss_kwh, 2)} kWh/day (${safeNumber(data.estimated_loss_percent, 1)}%)`],
-      ["Cloud difference", `${safeNumber(data.estimated_cloud_loss_kwh, 2)} kWh/day`],
-      ["Heat difference", `${safeNumber(data.estimated_heat_loss_kwh, 2)} kWh/day`],
-      ["Rain assumption", `${safeNumber(data.estimated_rain_loss_kwh, 2)} kWh/day`],
-    ], [...data.alerts, data.disclaimer]));
+    if (!navigator.geolocation) {
+      renderInsightResult("#weather-risk-result", "Weather detection unavailable", [], [
+        "This browser does not support location detection.",
+      ]);
+      return;
+    }
+
+    const button = document.querySelector("#detect-weather-button");
+    button.disabled = true;
+    button.textContent = "Detecting live weather...";
+    navigator.geolocation.getCurrentPosition(async (position) => {
+      try {
+        const query = new URLSearchParams({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+        });
+        const response = await fetch(`/api/weather/detect?${query}`);
+        const detected = await response.json();
+        if (!response.ok) throw new Error(detected.error || "Could not detect live weather.");
+
+        setText("#detected-cloud", `${safeNumber(detected.cloud_coverage, 1)}%`);
+        setText("#detected-temperature", `${safeNumber(detected.temperature, 1)} °C`);
+        setText("#detected-rain", detected.rain_scenario === "none"
+          ? "No rain"
+          : `${detected.rain_scenario} rain · ${safeNumber(detected.rain_mm, 1)} mm`);
+
+        await submitInsight(riskForm, "/api/insights/weather-risk", {
+          ...forecastInputs(),
+          cloud_coverage: detected.cloud_coverage,
+          temperature: detected.temperature,
+          rain_scenario: detected.rain_scenario,
+        }, (data) => renderInsightResult("#weather-risk-result", `${data.risk_level[0].toUpperCase()}${data.risk_level.slice(1)} detected-weather risk`, [
+          ["Scenario generation", `${safeNumber(data.generation_kwh, 2)} kWh/day`],
+          ["Estimated total loss", `${safeNumber(data.estimated_total_loss_kwh, 2)} kWh/day (${safeNumber(data.estimated_loss_percent, 1)}%)`],
+          ["Cloud difference", `${safeNumber(data.estimated_cloud_loss_kwh, 2)} kWh/day`],
+          ["Heat difference", `${safeNumber(data.estimated_heat_loss_kwh, 2)} kWh/day`],
+          ["Detected rain", `${safeNumber(data.estimated_rain_loss_kwh, 2)} kWh/day impact`],
+        ], [...data.alerts, detected.disclaimer, data.disclaimer]));
+      } catch (error) {
+        renderInsightResult("#weather-risk-result", "Could not detect weather", [], [error.message]);
+        showToast(error.message);
+      } finally {
+        button.disabled = false;
+        button.textContent = "Refresh detected weather";
+      }
+    }, (error) => {
+      const message = error.code === 1
+        ? "Location permission denied. Allow location access to detect live weather."
+        : error.code === 2
+          ? "Your location is unavailable. Please try again."
+          : "Location detection timed out. Please try again.";
+      setText("#detected-cloud", "Detection unavailable");
+      setText("#detected-temperature", "Detection unavailable");
+      setText("#detected-rain", "Detection unavailable");
+      renderInsightResult("#weather-risk-result", "Weather not detected", [], [message]);
+      showToast(message);
+      button.disabled = false;
+      button.textContent = "Try weather detection again";
+    }, {
+      enableHighAccuracy: false,
+      timeout: 20000,
+      maximumAge: 300000,
+    });
   });
 
   document.querySelector("#refresh-insight-history").addEventListener("click", async (event) => {
@@ -925,6 +950,60 @@ function setPlaybackStatus(message, state = "") {
   status.classList.toggle("is-complete", state === "complete");
 }
 
+function updateAutomaticSolarMonitoring({ stopped = false } = {}) {
+  const card = document.querySelector("#automatic-solar-monitoring");
+  if (!card) return;
+
+  const statusText = document.querySelector("#monitoring-status-text");
+  const indicator = document.querySelector("#monitoring-indicator");
+  const detail = document.querySelector("#monitoring-detail");
+  const isRunning = !stopped
+    && historicalPlayback?.active
+    && historicalPlayback.playing
+    && Boolean(currentHistoricalRecord);
+
+  statusText.textContent = isRunning ? "Running" : "Paused";
+  indicator.classList.toggle("running", isRunning);
+  indicator.classList.toggle("neutral", !isRunning);
+
+  if (stopped) {
+    setText("#monitoring-power", "-- kW");
+    setText("#monitoring-energy", "-- kWh");
+    setText("#monitoring-timestamp", "Monitoring stopped");
+    detail.textContent = "Historical monitoring stopped. ML forecast mode.";
+    return;
+  }
+
+  if (!currentHistoricalRecord) {
+    setText("#monitoring-power", "-- kW");
+    setText("#monitoring-energy", "-- kWh");
+    if (historicalPlayback?.active) {
+      setText("#monitoring-timestamp", "Waiting for a historical record");
+      detail.textContent = "Historical readings are paused.";
+    } else {
+      setText("#monitoring-timestamp", "Monitoring stopped");
+      detail.textContent = "Historical monitoring stopped. ML forecast mode.";
+    }
+    return;
+  }
+
+  const observed = historicalDay?.records
+    ?.slice(0, (historicalPlayback?.index ?? -1) + 1)
+    ?? [];
+  const dailyEnergy = observed.reduce(
+    (total, sample) => total + sample.energy_kwh_15min,
+    0,
+  );
+  setText("#monitoring-power", `${fixedNumber(currentHistoricalRecord.ac_power_kw, 2)} kW`);
+  setText("#monitoring-energy", `${fixedNumber(dailyEnergy, 2)} kWh`);
+  setText("#monitoring-timestamp", currentHistoricalRecord.timestamp);
+  detail.textContent = historicalPlayback?.completed
+    ? "Replay complete. Historical readings are frozen."
+    : isRunning
+      ? "Running from historical records. Readings advance every 30 seconds."
+      : "Playback paused. Readings are frozen.";
+}
+
 function updatePlaybackControls() {
   const toggle = document.querySelector("#playback-toggle");
   const restart = document.querySelector("#playback-restart");
@@ -942,6 +1021,7 @@ function updatePlaybackControls() {
   restart.disabled = !historicalDay;
   stop.disabled = !historicalPlayback.active;
   dateSelect.disabled = false;
+  updateAutomaticSolarMonitoring();
   if (!historicalPlayback.active) {
     setPlaybackStatus("Model forecast mode. Choose a historical date and start playback.");
   } else if (!historicalDay) {
@@ -1200,6 +1280,7 @@ async function stopHistoricalPlayback() {
   try {
     await requestForecast(currentForecast?.inputs || { ...DEFAULTS, ...storedInputs }, { saveHistory: false });
     currentHistoricalRecord = undefined;
+    updateAutomaticSolarMonitoring({ stopped: true });
     saveHistoricalPlayback();
     updatePlaybackControls();
     return true;
@@ -1444,3 +1525,66 @@ async function initialize() {
 }
 
 initialize();
+
+// ==========================================
+// SOLARWISE LIVE LOCATION
+// ==========================================
+
+const liveLocationButton = document.querySelector("#live-location-button");
+const liveLocationValue = document.querySelector("#live-location-value");
+const liveLocationStatus = document.querySelector("#live-location-status");
+const liveLocationMap = document.querySelector("#live-location-map");
+
+if (liveLocationButton) {
+  liveLocationButton.addEventListener("click", () => {
+    if (!navigator.geolocation) {
+      liveLocationStatus.textContent =
+        "Geolocation is not supported by this browser.";
+      return;
+    }
+
+    liveLocationButton.disabled = true;
+    liveLocationButton.textContent = "Detecting location...";
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const latitude = position.coords.latitude;
+        const longitude = position.coords.longitude;
+        const accuracy = Math.round(position.coords.accuracy);
+
+        liveLocationValue.textContent =
+          `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+
+        liveLocationStatus.textContent =
+          `Location detected · Accuracy: ${accuracy} metres`;
+
+        liveLocationMap.href =
+          `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}`;
+
+        liveLocationMap.hidden = false;
+        liveLocationButton.disabled = false;
+        liveLocationButton.textContent = "Refresh location";
+      },
+      (error) => {
+        if (error.code === 1) {
+          liveLocationStatus.textContent =
+            "Location permission denied. Please allow access in your browser.";
+        } else if (error.code === 2) {
+          liveLocationStatus.textContent =
+            "Your current location is unavailable. Try again.";
+        } else {
+          liveLocationStatus.textContent =
+            "Location request timed out. Please try again.";
+        }
+
+        liveLocationButton.disabled = false;
+        liveLocationButton.textContent = "Try again";
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 20000,
+        maximumAge: 10000
+      }
+    );
+  });
+}

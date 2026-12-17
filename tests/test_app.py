@@ -363,7 +363,10 @@ class SolarWiseApiTests(unittest.TestCase):
         insights = self.client.get("/insights")
         self.assertNotIn(b">Weather</span>", dashboard.data)
         self.assertNotIn(b">Weather</span>", insights.data)
-        self.assertIn(b"scenario input", insights.data)
+        self.assertIn(b"Detect weather and check risk", insights.data)
+        self.assertNotIn(b'name="cloud_coverage"', insights.data)
+        self.assertNotIn(b'name="temperature"', insights.data)
+        self.assertNotIn(b'name="rain_scenario"', insights.data)
 
         invalid_rain = self.client.post(
             "/api/insights/weather-risk",
@@ -413,6 +416,18 @@ class SolarWiseApiTests(unittest.TestCase):
         self.assertIn(b"Load 7-day sample", prediction.data)
         self.assertIn(b"Monthly Solar Report", history.data)
         self.assertIn(b"DATASET &amp; MODEL", history.data)
+
+    def test_dashboard_includes_honest_automatic_monitoring_card(self):
+        dashboard = self.client.get("/")
+
+        self.assertEqual(dashboard.status_code, 200)
+        self.assertIn(b"Automatic Solar Monitoring", dashboard.data)
+        self.assertIn(
+            b"Historical solar readings displayed automatically.",
+            dashboard.data,
+        )
+        self.assertIn(b"Historical Plant 1 Dataset", dashboard.data)
+        self.assertIn(b"No physical inverter connected.", dashboard.data)
 
 
 if __name__ == "__main__":

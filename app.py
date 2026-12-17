@@ -14,6 +14,8 @@ from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterator
+from urllib.parse import urlencode
+from urllib.request import urlopen
 
 import joblib
 import numpy as np
@@ -218,6 +220,46 @@ def _read_historical_records(
         raise ValueError("The historical solar dataset contains duplicate timestamps.")
     return records
 
+
+
+def historical_sample_metrics(panel_capacity: float) -> dict[str, Any]:
+    """Create household-scale demo readings from one complete historical dataset day."""
+    records = load_historical_records()
+    by_date: dict[str, list[dict[str, Any]]] = {}
+    for record in records:
+        by_date.setdefault(record["date"], []).append(record)
+    complete_days = [
+        (date, day_records) for date, day_records in by_date.items()
+        if len(day_records) == 96
+    ]
+    if not complete_days:
+        raise ValueError("The historical dataset has no complete sample day.")
+    sample_date, day_records = max(complete_days, key=lambda item: item[0])
+    peak_plant_power = max(record["ac_power_kw"] for record in records)
+    if peak_plant_power <= 0:
+        raise ValueError("The historical dataset contains no usable generation readings.")
+
+    # The source is a large Plant 1 dataset. Normalize its power profile to the
+    # configured demo panel capacity rather than presenting plant-scale kWh as
+    # household generation. The 0.75 factor is an illustrative system derate.
+    scaled_energy = sum(
+        record["energy_kwh_15min"] / peak_plant_power * panel_capacity * 0.75
+        for record in day_records
+    )
+    daily_irradiation = sum(record["irradiation"] * 0.25 for record in day_records)
+    reference_energy = daily_irradiation * panel_capacity * 0.80
+    soiling_proxy = 0.0
+    if reference_energy > 0:
+        soiling_proxy = min(25.0, max(0.0, (reference_energy - scaled_energy) / reference_energy * 100))
+    return {
+        "date": sample_date,
+        "record_count": len(day_records),
+        "generation_kwh": round(scaled_energy, 2),
+        "irradiation_kwh_m2": round(daily_irradiation, 2),
+        "reference_generation_kwh": round(reference_energy, 2),
+        "soiling_percent": round(soiling_proxy, 1),
+        "sample_basis": "Historical Plant 1 generation and weather data, normalized to the selected demo panel capacity.",
+    }
 
 def predict_yields(
     inputs_batch: list[dict[str, float]],
@@ -619,6 +661,53 @@ def health():
     return jsonify({"status": "ok", "model_version": bundle["version"]})
 
 
+@app.get("/api/weather/detect")
+def detect_weather():
+    try:
+        latitude = float(request.args.get("latitude", ""))
+        longitude = float(request.args.get("longitude", ""))
+    except (TypeError, ValueError):
+        return jsonify({"error": "A valid latitude and longitude are required."}), 400
+    if not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+        return jsonify({"error": "The detected location is outside the supported range."}), 400
+
+    query = urlencode({
+        "latitude": latitude,
+        "longitude": longitude,
+        "current": "temperature_2m,cloud_cover,rain,precipitation",
+        "timezone": "auto",
+    })
+    try:
+        with urlopen(f"https://api.open-meteo.com/v1/forecast?{query}", timeout=12) as response:
+            weather = json.loads(response.read().decode("utf-8"))
+    except Exception as error:
+        return jsonify({"error": "Live weather could not be detected. Check your internet connection."}), 502
+
+    current = weather.get("current") or {}
+    temperature = current.get("temperature_2m")
+    cloud_coverage = current.get("cloud_cover")
+    rain = current.get("rain")
+    precipitation = current.get("precipitation")
+    if temperature is None or cloud_coverage is None:
+        return jsonify({"error": "The weather provider did not return temperature or cloud cover."}), 502
+
+    rain_value = rain if rain is not None else precipitation
+    try:
+        rain_value = float(rain_value or 0)
+    except (TypeError, ValueError):
+        rain_value = 0.0
+    rain_scenario = "heavy" if rain_value >= 7.5 else "light" if rain_value > 0 else "none"
+    return jsonify({
+        "temperature": round(float(temperature), 1),
+        "cloud_coverage": round(float(cloud_coverage), 1),
+        "rain_scenario": rain_scenario,
+        "rain_mm": round(rain_value, 1),
+        "timezone": weather.get("timezone"),
+        "detected": True,
+        "disclaimer": "Live conditions from Open-Meteo are detected for this location, not measured by an on-site solar sensor.",
+    })
+
+
 @app.post("/api/predict")
 def predict():
     payload = request.get_json(silent=True)
@@ -964,7 +1053,11 @@ def solar_health():
         inputs = parse_inputs(payload)
         reading_mode = payload.get("reading_mode")
         prediction, _ = predict_yield(inputs)
-        if reading_mode == "manual":
+        if reading_mode == "historical":
+            historical_sample = historical_sample_metrics(inputs["panel_capacity"])
+            comparison_kwh = historical_sample["generation_kwh"]
+            reading_label = f"Historical sample · {historical_sample['date']}"
+        elif reading_mode == "manual":
             comparison_kwh = parse_bounded_number(
                 payload, "reported_generation_kwh", 0, 1000
             )
@@ -972,11 +1065,9 @@ def solar_health():
         elif reading_mode == "demo":
             demo_week = demonstration_seven_day_values(prediction)
             comparison_kwh = demo_week["latest_actual_kwh"]
-            reading_label = (
-                f"Seven-day sample reading · {demo_week['week_end']}"
-            )
+            reading_label = f"Seven-day sample reading · {demo_week['week_end']}"
         else:
-            raise ValueError("reading_mode must be manual or demo.")
+            raise ValueError("reading_mode must be historical, manual, or demo.")
     except (FileNotFoundError, ValueError) as error:
         return jsonify({"error": str(error)}), 400
 
@@ -1056,6 +1147,7 @@ def solar_health():
         "actual_generation_kwh": round(comparison_kwh, 2),
         "reading_mode": reading_mode,
         "reading_label": reading_label,
+        "historical_sample": historical_sample if reading_mode == "historical" else None,
         "verified": False,
         "health_score": score,
         "deviation_percent": round(deviation_percent, 1),
@@ -1068,8 +1160,8 @@ def solar_health():
         "possible_causes": possible_causes,
         "recommended_actions": actions,
         "disclaimer": (
-            ""
-            if reading_mode == "demo"
+            "Historical dataset values are used as a simulated sample; they are not live inverter readings."
+            if reading_mode == "historical"
             else "SolarWise is not connected to an inverter. Manual values are unverified."
         ),
     }
@@ -1132,13 +1224,10 @@ def cleaning_advice():
         return jsonify({"error": "Send the cleaning assessment as a JSON object."}), 400
     try:
         inputs = parse_inputs(payload)
-        soiling_percent = parse_bounded_number(payload, "soiling_percent", 0, 50)
-        days_since_cleaning = parse_bounded_number(
-            payload, "days_since_cleaning", 0, 3650
-        )
-        if not days_since_cleaning.is_integer():
-            raise ValueError("days_since_cleaning must be a whole number.")
-    except ValueError as error:
+        historical_sample = historical_sample_metrics(inputs["panel_capacity"])
+        soiling_percent = historical_sample["soiling_percent"]
+        days_since_cleaning = 0
+    except (FileNotFoundError, ValueError) as error:
         return jsonify({"error": str(error)}), 400
 
     generation, _ = predict_yield(inputs)
@@ -1153,13 +1242,13 @@ def cleaning_advice():
     result = {
         "predicted_generation_kwh": generation,
         "soiling_percent": round(soiling_percent, 1),
-        "days_since_cleaning": int(days_since_cleaning),
+        "days_since_cleaning": None,
+        "historical_sample": historical_sample,
         "estimated_loss_kwh": estimated_loss,
         "estimated_recovery_kwh": recovery,
         "recommendation": recommendation,
         "assumption": (
-            "Loss uses your reported soiling percentage; recovery assumes the estimated "
-            "loss is fully restored and is not guaranteed."
+            "Soiling is a sample performance-loss estimate derived from historical generation and irradiation, not a dust measurement. Recovery assumes the estimated loss is fully restored and is not guaranteed."
         ),
         "safety_note": (
             "Follow the panel maker's instructions. Do not walk on panels or climb onto "

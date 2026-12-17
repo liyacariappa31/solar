@@ -66,8 +66,8 @@ On Vercel, the model cache and SQLite database use temporary function storage. S
 - `GET /api/simulation/scheduler?date=YYYY-MM-DD&through=YYYY-MM-DD%20HH:MM:SS` — appliance windows calculated only from complete hourly records through the selected playback timestamp.
 - `GET /api/simulation/dataset-info` — source coverage, nominal sampling interval, model version, features, and training-data provenance.
 - `GET /api/simulation/monthly-report?rate=8.5&currency=INR` — monthly observed aggregate energy with illustrative gross savings and estimated CO₂ offset.
-- `POST /api/insights/health` — compares a manually entered generation value or labeled simulated demo against the model estimate.
-- `POST /api/insights/cleaning` — estimates possible soiling loss and recovery from user-entered soiling and cleaning age.
+- `POST /api/insights/health` — compares the model estimate with a household-scale sample reading derived from the historical generation dataset; the separate prediction-page demo remains available.
+- `POST /api/insights/cleaning` — estimates a possible soiling-related performance loss from historical generation and irradiation; it is a sample estimate, not a dust-sensor measurement.
 - `POST /api/insights/savings` — calculates daily, weekly, monthly, and yearly gross grid-offset value for an entered tariff and currency.
 - `POST /api/insights/weather-risk` — estimates cloud, heat, and optional rain-scenario losses from entered conditions; this is not a live alert.
 - `GET /api/insights/history?limit=20` — recent saved insight records, optionally filtered with `type=health`, `cleaning`, `savings`, or `weather_risk` (limit 1–100).

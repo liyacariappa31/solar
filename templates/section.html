@@ -46,10 +46,10 @@
       </a>
       <nav class="main-nav" aria-label="Main navigation">
         <a class="nav-link" href="{{ url_for('index') }}"><svg><use href="#i-grid"/></svg><span>Dashboard</span></a>
+        <a class="nav-link {% if page == 'simulator' %}active{% endif %}" href="{{ url_for('simulator_page') }}"><svg><use href="#i-sliders"/></svg><span>Simulator</span></a>
         <a class="nav-link {% if page == 'prediction' %}active{% endif %}" href="{{ url_for('prediction_page') }}"><svg><use href="#i-chart"/></svg><span>Prediction</span></a>
         <a class="nav-link {% if page == 'insights' %}active{% endif %}" href="{{ url_for('insights_page') }}"><svg><use href="#i-chart"/></svg><span>Insights</span></a>
         <a class="nav-link {% if page == 'scheduler' %}active{% endif %}" href="{{ url_for('scheduler_page') }}"><svg><use href="#i-clock"/></svg><span>Scheduler</span></a>
-        <a class="nav-link {% if page == 'simulator' %}active{% endif %}" href="{{ url_for('simulator_page') }}"><svg><use href="#i-sliders"/></svg><span>Simulator</span></a>
         <a class="nav-link {% if page == 'advisor' %}active{% endif %}" href="{{ url_for('advisor_page') }}"><svg><use href="#i-leaf"/></svg><span>Advisor</span></a>
         <a class="nav-link {% if page == 'history' %}active{% endif %}" href="{{ url_for('history_page') }}"><svg><use href="#i-chart"/></svg><span>History</span></a>
       </nav>
@@ -142,22 +142,21 @@
         {% elif page == 'insights' %}
         <div class="insight-dashboard" id="insight-dashboard">
           <div class="insight-disclaimer" role="note">
-            <strong>Transparent estimates:</strong> Entered readings and weather conditions are used to estimate solar performance. Weather warnings are based on the scenarios you select, not verified observations.
+            <strong>Transparent estimates:</strong> Solar health and cleaning examples use the included historical generation and weather dataset. They are simulated sample estimates, not live inverter or dust-sensor readings.
           </div>
           <section class="insights-grid" aria-label="Solar health and savings tools">
             <article class="panel-card insight-tool-card">
-              <div class="panel-header"><div><span class="section-kicker">SOLAR HEALTH DETECTIVE</span><h3>Compare a daily reading</h3><p>Compare the ML estimate for your configured inputs with a value you enter manually. No inverter is connected.</p></div></div>
+              <div class="panel-header"><div><span class="section-kicker">SOLAR HEALTH DETECTIVE</span><h3>Compare a daily reading</h3><p>Compare the ML estimate with a household-scale sample reading generated from the historical dataset. No manual entry or inverter connection is needed.</p></div></div>
               <form id="health-form" class="insight-form">
-                <label class="insight-field">Your inverter's daily generation <span>kWh · entered manually, not connected</span><input name="reported_generation_kwh" type="number" min="0" max="1000" step="0.01" placeholder="Enter a measured value" required></label>
-                <div class="insight-actions"><button class="primary-button" type="submit">Compare reading</button><button class="secondary-button" id="health-demo-button" type="button">Show seven-day historical demo</button></div>
+                <p class="insight-field">Historical sample readings <span>Automatically loaded from the latest complete sample day and normalized to your panel capacity.</span></p>
+                <button class="primary-button" type="submit">Analyze historical reading</button>
               </form>
               <div class="insight-result" id="health-result" aria-live="polite"></div>
             </article>
             <article class="panel-card insight-tool-card">
-              <div class="panel-header"><div><span class="section-kicker">SMART CLEANING ADVISOR</span><h3>Estimate recoverable energy</h3><p>Use your own estimate of visible panel soiling and the last clean.</p></div></div>
+              <div class="panel-header"><div><span class="section-kicker">SMART CLEANING ADVISOR</span><h3>Estimate recoverable energy</h3><p>Estimate possible cleaning benefit using the historical generation and irradiation sample. No manual dirt estimate is needed.</p></div></div>
               <form id="cleaning-form" class="insight-form">
-                <label class="insight-field">Estimated soiling <span>% · your visual estimate</span><input name="soiling_percent" type="number" min="0" max="50" step="0.5" value="0" required></label>
-                <label class="insight-field">Days since last cleaning <span>optional history you provide</span><input name="days_since_cleaning" type="number" min="0" max="3650" step="1" value="0" required></label>
+                <p class="insight-field">Historical performance sample <span>SolarWise estimates a possible soiling-related loss from the recorded generation and irradiation pattern. This is not a dust sensor reading.</span></p>
                 <button class="primary-button" type="submit">Estimate cleaning benefit</button>
               </form>
               <div class="insight-result" id="cleaning-result" aria-live="polite"></div>
@@ -172,12 +171,14 @@
               <div class="insight-result" id="savings-result" aria-live="polite"></div>
             </article>
             <article class="panel-card insight-tool-card">
-              <div class="panel-header"><div><span class="section-kicker">SOLAR WEATHER RISK</span><h3>Explore weather scenarios</h3><p>Adjust conditions to see estimated solar-output warnings and daily generation losses.</p></div></div>
+              <div class="panel-header"><div><span class="section-kicker">SOLAR WEATHER RISK</span><h3>Explore weather scenarios</h3><p>Detect current conditions for this location and estimate solar-output warnings and daily generation losses.</p></div></div>
               <form id="weather-risk-form" class="insight-form">
-                <label class="insight-field">Cloud coverage <span>% · scenario input</span><input name="cloud_coverage" type="number" min="0" max="100" step="1" data-forecast-input="cloud_coverage" required></label>
-                <label class="insight-field">Temperature <span>°C · scenario input</span><input name="temperature" type="number" min="-20" max="60" step="1" data-forecast-input="temperature" required></label>
-                <label class="insight-field">Rain scenario <span>scenario input</span><select name="rain_scenario"><option value="none">No rain selected</option><option value="light">Possible light rain</option><option value="heavy">Possible heavy rain</option></select></label>
-                <button class="primary-button" type="submit">Check scenario risk</button>
+                <div class="weather-detected" id="weather-detected" aria-live="polite">
+                  <div><span>Cloud coverage</span><strong id="detected-cloud">Waiting for detection</strong></div>
+                  <div><span>Temperature</span><strong id="detected-temperature">Waiting for detection</strong></div>
+                  <div><span>Rain</span><strong id="detected-rain">Waiting for detection</strong></div>
+                </div>
+                <button class="primary-button" id="detect-weather-button" type="submit">Detect weather and check risk</button>
               </form>
               <div class="insight-result" id="weather-risk-result" aria-live="polite"></div>
             </article>
