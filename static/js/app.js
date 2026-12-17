@@ -517,8 +517,18 @@ async function loadHistory() {
   const card = document.querySelector("#history");
   count.textContent = `${forecasts.length} ${forecasts.length === 1 ? "forecast" : "forecasts"}`;
   card.classList.toggle("has-history", forecasts.length > 0);
-  if (!window.Chart) return;
+  const emptyState = document.querySelector("#history-empty");
   const context = document.querySelector("#history-chart");
+  if (emptyState) emptyState.hidden = forecasts.length > 0;
+  if (context) context.hidden = forecasts.length === 0;
+  if (!forecasts.length) {
+    if (historyChart) {
+      historyChart.destroy();
+      historyChart = null;
+    }
+    return;
+  }
+  if (!window.Chart) return;
   const labels = forecasts.map((item) => {
     const date = new Date(item.created_at);
     return `${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })} · ${date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;

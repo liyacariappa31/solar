@@ -258,6 +258,10 @@ h1, h2, h3, p { margin-top: 0; }
 .history-chart-wrap { position: relative; height: 125px; margin-top: 12px; }
 .empty-chart { position: absolute; inset: 32px 0 auto; color: #a4aaa1; font-size: 8px; text-align: center; pointer-events: none; }
 .history-card.has-history .empty-chart { display: none; }
+.history-page-content .empty-chart { display: grid; justify-items: center; gap: 7px; }
+.history-page-content .empty-chart strong { color: #dce8e7; font-size: 14px; }
+.history-page-content .empty-chart span { color: #91a7a7; font-size: 12px; }
+.history-page-content .empty-chart a { margin-top: 3px; padding: 8px 12px; border-radius: 7px; color: #071612; background: #55d7a5; font-size: 12px; font-weight: 700; text-decoration: none; }
 .schedule-icon { color: #8a7b49; background: #fbf4df; }
 .schedule-heading p { max-width: 260px; }
 .schedule-list { display: grid; gap: 7px; margin-top: 13px; }
@@ -1167,6 +1171,8 @@ html[data-theme="light"] .weather-temperature, html[data-theme="light"] .sunligh
 html[data-theme="light"] .score-note, html[data-theme="light"] .impact-copy small,
 html[data-theme="light"] .appliance-copy small, html[data-theme="light"] .chart-footnote,
 html[data-theme="light"] .empty-chart { color: #687f71; }
+html[data-theme="light"] .history-page-content .empty-chart strong { color: #294b37; }
+html[data-theme="light"] .history-page-content .empty-chart span { color: #61796b; }
 html[data-theme="light"] .score-ring-inner { background: #fff; }
 html[data-theme="light"] .efficiency-card .score-foot { border-color: #dce8e1; color: #597565; }
 html[data-theme="light"] .quick-actions h2 { color: #294637; }
