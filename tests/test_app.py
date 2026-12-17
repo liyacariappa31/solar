@@ -161,6 +161,26 @@ class SolarWiseApiTests(unittest.TestCase):
         )
         self.assertTrue(all(item["start"] == "Unavailable" for item in schedule))
 
+    def test_scheduler_gives_appliances_different_solar_windows(self):
+        profile = [
+            {"hour": f"{hour:02d}:00", "generation_kwh": generation, "complete": True}
+            for hour, generation in (
+                (7, 1.0),
+                (8, 4.0),
+                (9, 6.0),
+                (10, 8.0),
+                (11, 10.0),
+                (12, 11.0),
+                (13, 12.0),
+                (14, 10.0),
+                (15, 7.0),
+                (16, 4.0),
+            )
+        ]
+        schedule = solar_app.build_scheduler(profile, "2020-06-17")
+        starts = [item["start"] for item in schedule]
+        self.assertGreaterEqual(len(set(starts)), 3)
+
     def test_historical_scheduler_windows_change_with_observed_solar_profile(self):
         response = self.client.get(
             "/api/simulation/day?date=2020-05-15&include_scheduler=1"

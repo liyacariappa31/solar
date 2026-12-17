@@ -45,10 +45,10 @@ LIMITS = {
     "cloud_coverage": (0, 100),
 }
 APPLIANCES = [
-    {"name": "Washing machine", "kw": 0.8, "duration": 1.5, "icon": "wash"},
-    {"name": "Dishwasher", "kw": 1.2, "duration": 1.4, "icon": "dish"},
-    {"name": "EV charging", "kw": 3.0, "duration": 2.0, "icon": "car"},
-    {"name": "Water heater", "kw": 2.0, "duration": 1.0, "icon": "heat"},
+    {"name": "Washing machine", "kw": 0.8, "duration": 1.5, "icon": "wash", "preferred_start": 9.0},
+    {"name": "Dishwasher", "kw": 1.2, "duration": 1.4, "icon": "dish", "preferred_start": 11.5},
+    {"name": "EV charging", "kw": 3.0, "duration": 2.0, "icon": "car", "preferred_start": 13.0},
+    {"name": "Water heater", "kw": 2.0, "duration": 1.0, "icon": "heat", "preferred_start": 7.5},
 ]
 INSIGHT_TYPES = {"health", "cleaning", "savings", "weather_risk"}
 CURRENCY_SYMBOLS = {"INR": "₹", "USD": "$", "EUR": "€", "GBP": "£"}
@@ -419,18 +419,21 @@ def build_advice(inputs: dict[str, float], daily_kwh: float, confidence: float) 
 def build_scheduler(
     profile: list[dict[str, Any]], historical_date: str | None = None
 ) -> list[dict[str, Any]]:
-    """Rank complete hourly windows by recorded energy and appliance demand."""
+    """Rank daylight hourly windows by energy, load demand, and preferred timing."""
     hourly_energy: dict[int, float] = {}
     for row in profile:
         hour = int(row["hour"][:2])
-        if row.get("complete", True):
+        if row.get("complete", True) or row.get("observation_count", 0) > 0:
             hourly_energy[hour] = float(row["generation_kwh"])
 
     recommendations = []
+    reserved_windows: list[tuple[float, float]] = []
     for appliance in APPLIANCES:
         candidates = []
         for start_hour in range(24):
             end_hour = start_hour + appliance["duration"]
+            if end_hour > 21 or start_hour < 6:
+                continue
             overlapping_hours = range(start_hour, int(np.ceil(end_hour)))
             if any(hour not in hourly_energy for hour in overlapping_hours):
                 continue
@@ -451,6 +454,13 @@ def build_scheduler(
                 and min(available_power, default=0.0) >= appliance["kw"]
             )
             if available_energy > 0 and any(power > 0 for power in available_power):
+                overlap_with_reserved = sum(
+                    max(
+                        0.0,
+                        min(end_hour, reserved_end) - max(float(start_hour), reserved_start),
+                    )
+                    for reserved_start, reserved_end in reserved_windows
+                )
                 candidates.append(
                     {
                         "start_hour": start_hour,
@@ -458,12 +468,21 @@ def build_scheduler(
                         "available_energy": available_energy,
                         "required_energy": required_energy,
                         "supported": supported,
+                        "preferred_distance": abs(
+                            float(start_hour) - appliance["preferred_start"]
+                        ),
+                        "reserved_overlap": overlap_with_reserved,
                     }
                 )
+        non_overlapping = [
+            item for item in candidates if item["reserved_overlap"] == 0
+        ]
+        candidate_pool = non_overlapping or candidates
         recommendation = max(
-            candidates,
+            candidate_pool,
             key=lambda item: (
                 item["supported"],
+                -item["preferred_distance"],
                 item["available_energy"],
                 -item["start_hour"],
             ),
@@ -488,6 +507,7 @@ def build_scheduler(
             required_energy = recommendation["required_energy"]
             supported = recommendation["supported"]
             coverage = min(100, round(available_energy / required_energy * 100)) if required_energy else 0
+            reserved_windows.append((float(start_hour), float(end_hour)))
             if historical_date:
                 status = "Aggregate output covers load" if supported else "Partial aggregate output"
             else:
