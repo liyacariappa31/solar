@@ -46,7 +46,6 @@
       </a>
       <nav class="main-nav" aria-label="Main navigation">
         <a class="nav-link" href="{{ url_for('index') }}"><svg><use href="#i-grid"/></svg><span>Dashboard</span></a>
-        <a class="nav-link {% if page == 'simulator' %}active{% endif %}" href="{{ url_for('simulator_page') }}"><svg><use href="#i-sliders"/></svg><span>Simulator</span></a>
         <a class="nav-link {% if page == 'prediction' %}active{% endif %}" href="{{ url_for('prediction_page') }}"><svg><use href="#i-chart"/></svg><span>Prediction</span></a>
         <a class="nav-link {% if page == 'insights' %}active{% endif %}" href="{{ url_for('insights_page') }}"><svg><use href="#i-chart"/></svg><span>Insights</span></a>
         <a class="nav-link {% if page == 'scheduler' %}active{% endif %}" href="{{ url_for('scheduler_page') }}"><svg><use href="#i-clock"/></svg><span>Scheduler</span></a>

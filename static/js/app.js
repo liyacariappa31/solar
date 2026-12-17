@@ -620,7 +620,6 @@ document.querySelector("#dashboard-search").addEventListener("keydown", (event) 
   if (!query) return;
   const target = [
     ["prediction", "/prediction"],
-    ["simulator", "/simulator"],
     ["weather", "/weather"],
     ["insights", "/insights"],
     ["advisor", "/advisor"],
